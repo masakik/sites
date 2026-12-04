@@ -73,7 +73,16 @@ class Manager
             'echo ok',
         ], 8);
 
-        return $result['successful'] && trim($result['output']) === 'ok';
+        $connected = $result['successful'] && trim($result['output']) === 'ok';
+        if (!$connected) {
+            Log::channel('sites')->warning('Falha ao testar conexão SSH com servidor remoto.', [
+                'host' => $this->host,
+                'port' => $this->port,
+                'output' => trim($result['output']),
+            ]);
+        }
+
+        return $connected;
     }
 
     /**
@@ -131,6 +140,8 @@ class Manager
         return [
             'successful' => $process->isSuccessful(),
             'output' => $process->getOutput() . $process->getErrorOutput(),
+            'stdout' => $process->getOutput(),
+            'stderr' => $process->getErrorOutput(),
         ];
     }
 }

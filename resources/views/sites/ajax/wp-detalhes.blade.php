@@ -1,4 +1,4 @@
-@if ($wp->info['errorMsg'])
+@if (!empty($wp->info['errorMsg']))
   <div class="alert alert-warning">
     <b>Erros no remoto</b><br>
     <div>Os erros apresentados podem prejudicar a coleta das demais informações do servidor WP</div>
@@ -12,14 +12,14 @@
   <div class="alert alert-warning">
     <i class="fas fa-exclamation-triangle text-warning"></i>
     Wordpress não está instalado ou possui erros<br>
-    {{ $wp->info['error'] }}
+    {{ $wp->info['error'] ?? '' }}
   </div>
 @endif
 
 {{-- aqui carrega os dados que serão exibidos no header do card wordpress --}}
 <div class="d-none wp-info-header">
   &nbsp; @include('sites.partials.logon-btn')
-  &nbsp; {{ $wp->info['date'] }}
+  &nbsp; {{ $wp->info['date'] ?? '' }}
 </div>
 
 {{-- aqui carrega os dados que serão exibidos no div do card do gerenciador --}}

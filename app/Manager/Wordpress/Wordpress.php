@@ -215,8 +215,7 @@ class Wordpress extends Manager
             // se remoto, tem de copiar os arquivos necessários
             if (!$this->testaSsh()) {
                 $info['error'] = 'ssh sem conexão';
-                $ret['info'] = json_encode($info);
-                return $ret;
+                return $info;
             }
             if (!$this->copy()) {
                 $info['error'] = 'não foi possível copiar os arquivos para o servidor remoto';
@@ -259,30 +258,39 @@ class Wordpress extends Manager
             return $info;
         }
 
-        $execRaw = $result['output'];
-        
+        $execRaw = $result['stdout'] ?? $result['output'];
+        $stderr = trim($result['stderr'] ?? '');
+
         $exec = json_decode($execRaw, true);
-        
+        $jsonError = json_last_error();
+        $jsonErrorMsg = json_last_error_msg();
+
         Log::channel('sites')->info('Execução remota do WordPress concluída.', [
             'host' => $this->host,
             'port' => $this->port,
             'acao' => $acao,
-            'status' => $exec['status'] ?? 'invalid-json',
+            'status' => is_array($exec) ? ($exec['status'] ?? 'unknown') : 'invalid-json',
+            'stderr' => $stderr !== '' ? mb_substr($stderr, 0, 500) : null,
         ]);
-        
-        if (json_last_error() !== JSON_ERROR_NONE) {
+
+        if ($jsonError !== JSON_ERROR_NONE || !is_array($exec)) {
             $info['error'] = 'resposta inválida do servidor remoto';
-            $info['errorMsg'] = json_last_error_msg();
+            $info['errorMsg'] = $jsonError !== JSON_ERROR_NONE
+                ? $jsonErrorMsg
+                : 'resposta JSON não é um objeto/array válido';
             Log::channel('sites')->warning('Resposta inválida do WordPress remoto.', [
                 'host' => $this->host,
                 'port' => $this->port,
                 'acao' => $acao,
-                'json_error' => json_last_error_msg(),
+                'json_error' => $jsonError !== JSON_ERROR_NONE ? $jsonErrorMsg : 'non-array-json',
+                'raw_head' => mb_substr(trim($execRaw), 0, 500),
+                'raw_tail' => mb_substr(trim($execRaw), -500),
+                'stderr' => $stderr !== '' ? mb_substr($stderr, 0, 500) : null,
             ]);
 
             return $info;
         }
-        $info = array_merge($info,$exec);
+        $info = array_merge($info, $exec);
         return $info;
         // $info['errorMsg'] = $exec['statusMsg']; // desativar rsrsr
         $info['statusMsg'] = $exec['statusMsg'];
@@ -300,11 +308,11 @@ class Wordpress extends Manager
 
     public function isWp()
     {
-        // dd($this);
-        if ($this->info['status'] == 'error') {
+        if (!empty($this->info['error']) || !empty($this->info['errorMsg'])) {
             return false;
         }
-        return true;
+
+        return ($this->info['status'] ?? null) !== 'error';
     }
 
     /**
