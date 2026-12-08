@@ -21,8 +21,9 @@ class Wordpress extends Manager
 
     // creation of dynamic properties deprecated
     public $wp;
-    public $sites;
-    public $configs;
+    public $sites = [];
+    public $configs = [];
+    private bool $remoteReady = false;
 
 
     public function __construct($site)
@@ -40,19 +41,28 @@ class Wordpress extends Manager
     {
         $key = $this->infoCacheKey();
         if ($refresh || Session::pull('wp-info-refresh', false) == true) {
-            // vamos dar refresh no cache
             $ret = $this->exec('info');
-            Cache::put($key, $ret);
+            if ($this->isSuccessfulResponse($ret)) {
+                Cache::put($key, $ret);
+            }
         } else {
-            // vamos pegar do cache
-            $ret = Cache::rememberForever($key, function () {
-                return $this->exec('info');
-            });
+            $ret = Cache::get($key);
+            if (!is_array($ret)) {
+                $ret = $this->exec('info');
+                if ($this->isSuccessfulResponse($ret)) {
+                    Cache::put($key, $ret);
+                }
+            }
         }
 
         $this->hydrateInfo($ret);
 
         return true;
+    }
+
+    private function isSuccessfulResponse(array $ret): bool
+    {
+        return empty($ret['error']) && empty($ret['errorMsg']);
     }
 
     /**
@@ -77,15 +87,25 @@ class Wordpress extends Manager
 
     private function hydrateInfo(array $ret, bool $persistSiteConfig = true): void
     {
-        if (isset($ret['data'])) {
+        $this->info = [];
+        $this->cli = [];
+        $this->core = [];
+        $this->options = [];
+        $this->plugins = [];
+        $this->themes = [];
+        $this->settings = [];
+        $this->users = [];
+        $this->sites = [];
+        $this->configs = [];
+
+        if (isset($ret['data']) && is_array($ret['data'])) {
             foreach ($ret['data'] as $k => $v) {
                 $value = $v ? json_decode($v, true) : null;
                 $this->$k = $value ? $value : [];
             }
             unset($ret['data']);
-        } 
+        }
 
-        // $infos = json_decode($ret['info'], true);
         foreach ($ret as $k => $v) {
             $this->info[$k] = $v;
         }
@@ -93,9 +113,13 @@ class Wordpress extends Manager
         $config = $this->site->config;
 
         // setando status do site
-        if (!empty($this->info['error']) || !empty($this->info['errorMsg'])) {
+        $errorParts = array_filter([
+            $this->info['error'] ?? null,
+            $this->info['errorMsg'] ?? null,
+        ]);
+        if (!empty($errorParts)) {
             $config['status'] = 'erro';
-            $config['statusMsg'] = $this->info['error'] . $this->info['errorMsg'];
+            $config['statusMsg'] = implode(' - ', $errorParts);
         } else {
             $config['status'] = 'ok';
         }
@@ -122,21 +146,18 @@ class Wordpress extends Manager
      */
     public function plugin($acao, $pluginName)
     {
-        $params = [
-            'pluginAction' => $acao,
-            'pluginName' => $pluginName,
-        ];
-        $exec = $this->exec("plugin $acao '$pluginName'");
-        // dd($exec, $params);
+        if (!in_array($acao, ['activate', 'deactivate', 'install', 'delete'], true)) {
+            return false;
+        }
 
-        if (strpos($exec['data'], 'Success') !== false) {
+        $exec = $this->exec('plugin ' . $acao . ' ' . escapeshellarg((string) $pluginName));
+
+        if (is_string($exec['data'] ?? null) && str_contains($exec['data'], 'Success')) {
             Session::put('wp-info-refresh', true);
             return true;
-        } else {
-            return false;
-            $this->statusMsg = $exec['data'];
-            return ['exec' => 'falha'];
         }
+
+        return false;
     }
 
     protected function obterPluginStatus($pluginName)
@@ -156,23 +177,28 @@ class Wordpress extends Manager
     public function getLoginUrl($user)
     {
         $createUser = true;
-        foreach ($this->users as $user) {
-            if ($user['user_login'] == $user->codpes) {
+        foreach ($this->users as $wpUser) {
+            if (($wpUser['user_login'] ?? null) == $user->codpes) {
                 $createUser = false;
                 break;
             }
         }
         if ($createUser) {
             $now = date('Y-m-d-H-i-s');
-            $exec1 = $this->exec("user create $user->codpes $user->email --role='administrator' --user_registered='$now'");
+            $this->exec(
+                'user create '
+                . escapeshellarg((string) $user->codpes) . ' '
+                . escapeshellarg((string) $user->email)
+                . ' --role=' . escapeshellarg('administrator')
+                . ' --user_registered=' . escapeshellarg($now)
+            );
         }
-        $exec = $this->exec("user sites-login $user->codpes");
-        // dd($exec, $exec1);
-        if ($exec['status'] == 'success') {
-            return $exec['data'];
-        } else {
-            return false;
+        $exec = $this->exec('user sites-login ' . escapeshellarg((string) $user->codpes));
+        if (($exec['status'] ?? null) === 'success') {
+            return $exec['data'] ?? false;
         }
+
+        return false;
     }
 
     /**
@@ -183,9 +209,19 @@ class Wordpress extends Manager
         // aqui usa notação de json no where. Para isso funcionar no mariadb precisa DB_CONNECTION=mariadb no .env
         $sites = Site::where('config->manager', 'wordpress')->get();
         foreach ($sites as $site) {
-            $wp = new Self($site);
-            $wp->info(true);
-            echo '.';
+            try {
+                $wp = new self($site);
+                $wp->info(true);
+            } catch (\Throwable $e) {
+                Log::channel('sites')->error('Erro ao atualizar site WordPress no runDaily.', [
+                    'site_id' => $site->id,
+                    'url' => $site->url,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+            if (app()->runningInConsole()) {
+                echo '.';
+            }
         }
     }
 
@@ -209,17 +245,19 @@ class Wordpress extends Manager
 
         if ($this->host == 'localhost') {
             // se localhost, vamos usar o wp-cli do projeto
-            $params['wp'] = app_path('Manager/Wordpress/wp');
+            $params['wp'] = $this->wp;
             $cmd = ['php', app_path('Manager/Wordpress/sites-remoto.php')];
         } else {
-            // se remoto, tem de copiar os arquivos necessários
-            if (!$this->testaSsh()) {
-                $info['error'] = 'ssh sem conexão';
-                return $info;
-            }
-            if (!$this->copy()) {
-                $info['error'] = 'não foi possível copiar os arquivos para o servidor remoto';
-                return $info;
+            if (!$this->remoteReady) {
+                if (!$this->testaSsh()) {
+                    $info['error'] = 'ssh sem conexão';
+                    return $info;
+                }
+                if (!$this->copy()) {
+                    $info['error'] = 'não foi possível copiar os arquivos para o servidor remoto';
+                    return $info;
+                }
+                $this->remoteReady = true;
             }
             $cmd = [
                 'ssh',
@@ -292,18 +330,6 @@ class Wordpress extends Manager
         }
         $info = array_merge($info, $exec);
         return $info;
-        // $info['errorMsg'] = $exec['statusMsg']; // desativar rsrsr
-        $info['statusMsg'] = $exec['statusMsg'];
-        $info['status'] = $exec['status'];
-
-        if ($exec['status'] != 'success') {
-            // mostra erro por enquanto
-            $info['error'] = 'exec ' . $exec['status'] . ': ' . $exec['statusMsg'] . '. Veja log para mais detalhes';
-            $ret['info'] = json_encode($info);
-            return $ret;
-        }
-        $ret = ['info' => json_encode($info), 'data' => $exec['data']];
-        return $ret;
     }
 
     public function isWp()
@@ -323,10 +349,10 @@ class Wordpress extends Manager
     public function coreUpdates()
     {
         $ret = '';
-        // se updates vem vazio é um [] aí o decode dá erro
-        $updates = !is_array($this->core['updates'])
-        ? json_decode($this->core['updates'], true)
-        : [];
+        $rawUpdates = $this->core['updates'] ?? null;
+        $updates = is_string($rawUpdates)
+            ? json_decode($rawUpdates, true)
+            : [];
 
         if (!empty($updates)) {
             foreach ($updates as $update) {

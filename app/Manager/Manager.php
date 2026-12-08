@@ -91,27 +91,30 @@ class Manager
     protected function copy(): bool
     {
         $path = app_path('Manager/Wordpress');
-        foreach (['sites-remoto.php', 'wp', 'sites-login.php'] as $file) {
-            $result = $this->runCommand([
-                'scp',
-                '-o', 'BatchMode=yes',
-                '-o', 'ConnectTimeout=5',
-                '-o', 'ConnectionAttempts=1',
-                '-P', (string) $this->port,
-                "$path/$file",
-                "$this->host:/root/$file",
-            ], 15);
+        $files = [
+            "$path/sites-remoto.php",
+            "$path/wp",
+            "$path/sites-login.php",
+        ];
 
-            if (!$result['successful']) {
-                Log::channel('sites')->warning('Não foi possível copiar arquivos para o servidor remoto.', [
-                    'host' => $this->host,
-                    'port' => $this->port,
-                    'file' => $file,
-                    'output' => trim($result['output']),
-                ]);
+        $result = $this->runCommand(array_merge([
+            'scp',
+            '-o', 'BatchMode=yes',
+            '-o', 'ConnectTimeout=5',
+            '-o', 'ConnectionAttempts=1',
+            '-P', (string) $this->port,
+        ], $files, [
+            "$this->host:/root/",
+        ]), 25);
 
-                return false;
-            }
+        if (!$result['successful']) {
+            Log::channel('sites')->warning('Não foi possível copiar arquivos para o servidor remoto.', [
+                'host' => $this->host,
+                'port' => $this->port,
+                'output' => trim($result['output']),
+            ]);
+
+            return false;
         }
 
         return true;
