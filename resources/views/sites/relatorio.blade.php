@@ -80,7 +80,7 @@
                   @endif
                 </td>
                 <td>{{ $row['php_version'] }}</td>
-                <td>{{ $row['disk_usage'] }}</td>
+                <td data-order="{{ $row['disk_usage_order'] }}">{{ $row['disk_usage'] }}</td>
               </tr>
             @endforeach
           </tbody>

@@ -536,6 +536,7 @@ class SiteController extends Controller
                 'active_plugins_count' => $activePluginsList->count(),
                 'php_version' => $wp->cli['php_version'] ?? '-',
                 'disk_usage' => $diskUsage,
+                'disk_usage_order' => $this->parseDiskUsageToBytes($diskUsage),
             ];
         });
 
@@ -586,5 +587,28 @@ class SiteController extends Controller
             $site->status = $status;
             $site->save();
         }
+    }
+
+    private function parseDiskUsageToBytes(?string $value): int
+    {
+        if ($value === null || trim($value) === '' || trim($value) === '-') {
+            return -1;
+        }
+
+        if (!preg_match('/^\s*([0-9]+(?:[.,][0-9]+)?)\s*([BKMGT]?)(?:i?B)?\s*$/i', $value, $matches)) {
+            return -1;
+        }
+
+        $number = (float) str_replace(',', '.', $matches[1]);
+        $unit = strtoupper($matches[2]);
+        $multiplier = match ($unit) {
+            'K' => 1024,
+            'M' => 1024 ** 2,
+            'G' => 1024 ** 3,
+            'T' => 1024 ** 4,
+            default => 1,
+        };
+
+        return (int) round($number * $multiplier);
     }
 }
