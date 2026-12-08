@@ -1,7 +1,8 @@
 <div class="card mt-3">
-  <div class="card-header py-1">
-    <i class="fas fa-code"></i>
+  <div class="card-header py-1 form-inline">
+    <i class="fas fa-code mr-1"></i>
     Html
+    &nbsp; @include('sites.show.partials.wp-refresh')
   </div>
   <div class="card-body py-1">
 
@@ -21,9 +22,10 @@
     $(document).ready(function() {
       $.get("{{ route('sites.show', $site) }}?get=html_detalhes", function(data) {
           $('#html-details').hide().html(data).slideDown()
+          $('#gerenciador-data-insert').html($('#html-details').find('.gerenciador-data').html())
         })
         .fail(function() {
-          $('#wordpress-details').html('Algo saiu errado ...')
+          $('#html-details').html('Algo saiu errado ...')
         })
     })
   </script>

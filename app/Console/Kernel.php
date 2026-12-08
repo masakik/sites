@@ -2,6 +2,7 @@
 
 namespace App\Console;
 
+use App\Manager\Html\Html;
 use App\Manager\Wordpress\Wordpress;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
@@ -25,9 +26,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // atualiza o status dos sites wordpress diariamente
+        // atualiza o status dos sites wordpress e html diariamente
         $schedule->call(function () {
             Wordpress::runDaily();
+            Html::runDaily();
         })->dailyAt('6:00');
     }
 

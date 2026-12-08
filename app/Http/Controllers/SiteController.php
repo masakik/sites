@@ -7,6 +7,7 @@ use App\Mail\DeletaAdminMail;
 use App\Mail\NovoAdminMail;
 use App\Mail\SiteMail;
 use App\Mail\TrocaResponsavelMail;
+use App\Manager\Html\Html;
 use App\Manager\Wordpress\Wordpress;
 use App\Models\Site;
 use App\Models\User;
@@ -160,7 +161,12 @@ class SiteController extends Controller
                 return $html;
             }
             if ($request->get == 'html_detalhes') {
-                return 'nada a exibir por enquanto';
+                $htmlManager = new Html($site);
+                $htmlManager->info();
+                return view('sites.ajax.html-detalhes', [
+                    'html' => $htmlManager,
+                    'site' => $site,
+                ])->render();
             }
         }
 
@@ -463,6 +469,7 @@ class SiteController extends Controller
 
         $sites = Site::orderBy('dominio', 'ASC')->orderBy('categoria', 'ASC')->get();
         $wordpress = [];
+        $htmlManagers = [];
 
         // O relatório também exibe o status persistido. Atualize-o antes de
         // montar as linhas, para não mostrar um valor antigo diferente da
@@ -473,21 +480,28 @@ class SiteController extends Controller
             }
         }
 
-        // As informações detalhadas do WordPress são atualizadas pelo job
+        // As informações detalhadas do WordPress e HTML são atualizadas pelo job
         // diário. O relatório nunca consulta o remoto: um host indisponível
         // não pode bloquear a página inteira.
         foreach ($sites as $site) {
-            if (($site->config['manager'] ?? '') !== 'wordpress') {
-                continue;
+            $manager = $site->config['manager'] ?? '';
+            if ($manager === 'wordpress') {
+                $wp = new Wordpress($site);
+                $wp->loadCachedInfo();
+                $wordpress[$site->id] = $wp;
+            } elseif ($manager === 'html') {
+                $html = new Html($site);
+                $html->loadCachedInfo();
+                $htmlManagers[$site->id] = $html;
             }
-
-            $wp = new Wordpress($site);
-            $wp->loadCachedInfo();
-            $wordpress[$site->id] = $wp;
         }
 
-        $rows = $sites->map(function (Site $site) use ($wordpress) {
+        $rows = $sites->map(function (Site $site) use ($wordpress, $htmlManagers) {
             $wp = $wordpress[$site->id] ?? null;
+            $html = $htmlManagers[$site->id] ?? null;
+            $diskUsage = $wp->gerenciador['disk-usage']
+                ?? $html->gerenciador['disk-usage']
+                ?? '-';
             $remoteUsers = collect($wp->users ?? [])
                 ->map(function ($user) {
                     $login = $user['user_login'] ?? '';
@@ -521,6 +535,7 @@ class SiteController extends Controller
                 'active_plugins' => $activePlugins,
                 'active_plugins_count' => $activePluginsList->count(),
                 'php_version' => $wp->cli['php_version'] ?? '-',
+                'disk_usage' => $diskUsage,
             ];
         });
 

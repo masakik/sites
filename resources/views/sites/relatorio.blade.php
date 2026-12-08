@@ -24,6 +24,7 @@
               <th scope="col">WordPress</th>
               <th scope="col">Plugins ativos</th>
               <th scope="col">PHP</th>
+              <th scope="col">Uso em disco</th>
             </tr>
           </thead>
           <tbody>
@@ -79,6 +80,7 @@
                   @endif
                 </td>
                 <td>{{ $row['php_version'] }}</td>
+                <td>{{ $row['disk_usage'] }}</td>
               </tr>
             @endforeach
           </tbody>
